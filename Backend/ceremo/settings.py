@@ -12,38 +12,63 @@ https://docs.djangoproject.com/en/4.2/ref/settings/
 import os
 from pathlib import Path
 from datetime import timedelta
+from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 
-def configure():
-    load_dotenv()
-    # # DEBUG = os.getenv('DEBUG')
-    # SECRET_KEY = os.getenv('SECRET_KEY')
-    # DATABASES = {
-    #     'default': {
-    #         'ENGINE': os.getenv('DB_ENGINE'),
-    #         'NAME': os.getenv('DB_NAME'),
-    #         'USER': os.getenv('DB_USER'),
-    #         'PASSWORD': os.getenv('DB_PASSWORD'),
-    #         'HOST': os.getenv('DB_HOST'),
-    #         'PORT': os.getenv('DB_PORT'),
-    #     }
-    # }
-
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(BASE_DIR / ".env")
+
+
+def env_value(*names, default=None):
+    for name in names:
+        value = os.getenv(name)
+        if value not in (None, ""):
+            return value
+    return default
+
+
+def env_bool(*names, default=False):
+    value = env_value(*names)
+    if value is None:
+        return default
+    return str(value).lower() in ("1", "true", "yes", "on")
+
+
+def env_list(*names, default=""):
+    value = env_value(*names, default=default)
+    return [item.strip().rstrip("/") for item in value.split(",") if item.strip()]
+
+
+def allowed_hosts(*names, default=""):
+    hosts = []
+    for item in env_list(*names, default=default):
+        parsed = urlparse(item)
+        host = parsed.netloc or parsed.path
+        if host:
+            hosts.append(host.split("/")[0])
+    return hosts
 
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/4.2/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-i#96_z8@os(xqjq^j2r7n8!+v$9e!1f*p%7&+&sqg8q8be4a%%'
+SECRET_KEY = env_value('SECRET_KEY', 'DJANGO_SECRET_KEY', default='change-me-in-production')
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
-# ALLOWED_HOSTS = [ os.getenv('ALLOWED_HOSTS')]
-ALLOWED_HOSTS = ["https://backend-ni0i.onrender.com/","localhost",]
+DEBUG = env_bool('DEBUG', 'DJANGO_DEBUG', default=True)
+
+ALLOWED_HOSTS = allowed_hosts(
+    'ALLOWED_HOSTS',
+    'DJANGO_ALLOWED_HOSTS',
+    default='localhost,127.0.0.1',
+)
+if DEBUG:
+    for local_host in ('localhost', '127.0.0.1', '[::1]'):
+        if local_host not in ALLOWED_HOSTS:
+            ALLOWED_HOSTS.append(local_host)
 
 # Application definition
 
@@ -62,6 +87,7 @@ INSTALLED_APPS = [
     #third  party apps
     'taggit',
     'ckeditor',
+    'ckeditor_uploader',
 ]
 ######################### corsheaders ####################
 
@@ -76,12 +102,22 @@ INSTALLED_APPS = [
 # CORS_ALLOW_ALL_ORIGINS = True
 # # CORS_ORIGIN_ALLOW_ALL = True
 # CORS_ALLOW_CREDENTIALS = True
-CORS_ALLOW_ALL_ORIGINS = True
-CORS_ORIGIN_WHITELIST = [
-    "http://localhost:3000",]
-CORS_ALLOWED_ORIGINS = [
-    'http://localhost:3000',
-]
+CORS_ALLOW_ALL_ORIGINS = env_bool(
+    'CORS_ALLOW_ALL_ORIGINS',
+    'DJANGO_CORS_ORIGIN_ALLOW_ALL',
+    default=False,
+)
+CORS_ALLOWED_ORIGINS = env_list(
+    'CORS_ALLOWED_ORIGINS',
+    'CORS_ORIGIN_WHITELIST',
+    'DJANGO_CORS_ORIGIN_WHITELIST',
+    default='http://localhost:3000,http://127.0.0.1:3000',
+)
+CORS_ALLOW_CREDENTIALS = env_bool(
+    'CORS_ALLOW_CREDENTIALS',
+    'DJANGO_CORS_ALLOW_CREDENTIALS',
+    default=True,
+)
 # CORS_ALLOWED_ORIGIN_REGEXES = [
 #     'http://localhost:3000',
 # # ]
@@ -131,13 +167,40 @@ WSGI_APPLICATION = 'ceremo.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/4.2/ref/settings/#databases
 
+DATABASE_ENGINE = env_value(
+    'DB_ENGINE',
+    'DATABASE_ENGINE',
+    'DJANGO_DATABASE_ENGINE',
+    default='django.db.backends.sqlite3',
+)
+DATABASE_NAME = env_value(
+    'DB_NAME',
+    'DATABASE_NAME',
+    'DJANGO_DATABASE_NAME',
+    default=str(BASE_DIR / 'db.sqlite3'),
+)
+
 DATABASES = {
     'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
-
+        'ENGINE': DATABASE_ENGINE,
+        'NAME': DATABASE_NAME,
     }
 }
+
+if DATABASE_ENGINE != 'django.db.backends.sqlite3':
+    DATABASES['default'].update(
+        {
+            'USER': env_value('DB_USER', 'DATABASE_USER', 'DJANGO_DATABASE_USER', default=''),
+            'PASSWORD': env_value(
+                'DB_PASSWORD',
+                'DATABASE_PASSWORD',
+                'DJANGO_DATABASE_PASSWORD',
+                default='',
+            ),
+            'HOST': env_value('DB_HOST', 'DATABASE_HOST', 'DJANGO_DATABASE_HOST', default=''),
+            'PORT': env_value('DB_PORT', 'DATABASE_PORT', 'DJANGO_DATABASE_PORT', default=''),
+        }
+    )
 
 
 # Password validation
@@ -173,18 +236,23 @@ USE_TZ = True
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/4.2/howto/static-files/
 
-STATIC_URL = 'static/'
+STATIC_URL = env_value('STATIC_URL', 'DJANGO_STATIC_URL', default='static/')
 
 
 # Static files (CSS, JavaScript, Images)
-STATIC_FILES_DIRS = [os.path.join(BASE_DIR, 'static')]
+STATIC_DIR = os.path.join(BASE_DIR, 'static')
+STATICFILES_DIRS = [STATIC_DIR] if os.path.isdir(STATIC_DIR) else []
 
 # Static files (CSS, JavaScript, Images)
-STATIC_ROOT = os.path.join(BASE_DIR, 'staticfiles')
+STATIC_ROOT = env_value(
+    'STATIC_ROOT',
+    'DJANGO_STATIC_ROOT',
+    default=os.path.join(BASE_DIR, 'staticfiles'),
+)
 
 # Media files (Images, Videos, etc)
-MEDIA_URL = '/media/'
-MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
+MEDIA_URL = env_value('MEDIA_URL', 'DJANGO_MEDIA_URL', default='/media/')
+MEDIA_ROOT = env_value('MEDIA_ROOT', 'DJANGO_MEDIA_ROOT', default=os.path.join(BASE_DIR, 'media'))
  
 
 
@@ -288,10 +356,10 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
 
 # Configure SMTP settings
-EMAIL_HOST = os.getenv('EMAIL_HOST')
-EMAIL_PORT = 587  
-EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER')
-EMAIL_HOST_PASSWORD =os.getenv('EMAIL_HOST_PASSWORD')
+EMAIL_HOST = env_value('EMAIL_HOST', 'DJANGO_EMAIL_HOST')
+EMAIL_PORT = int(env_value('EMAIL_PORT', 'DJANGO_EMAIL_PORT', default='587'))
+EMAIL_HOST_USER = env_value('EMAIL_HOST_USER', 'DJANGO_EMAIL_HOST_USER')
+EMAIL_HOST_PASSWORD = env_value('EMAIL_HOST_PASSWORD', 'DJANGO_EMAIL_HOST_PASSWORD')
 EMAIL_USE_TLS = True 
 
 ######################### ckeditor settings ############################

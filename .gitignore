@@ -1,0 +1,12 @@
+/node_modules/
+/Frontend/node_modules/
+/Frontend/build/
+/Frontend/env/
+/Backend/env/
+/Backend/env-dev/
+/Backend/.venv/
+/Backend/staticfiles/
+.codex-logs/
+**/__pycache__/
+*.py[cod]
+Thumbs.db
